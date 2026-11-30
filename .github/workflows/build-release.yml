@@ -38,12 +38,13 @@ jobs:
             throw "Windows SDK 10.0.26100.0 is missing on runner."
           }
 
-      - name: Generate missing AppIcon.ico from docs/assets/openwsa-logo.png
+      - name: Prepare build-time assets (AppIcon.ico & placeholder WSAIcons.ttf)
         shell: pwsh
         run: |
           $png = [System.IO.File]::ReadAllBytes("docs/assets/openwsa-logo.png")
           $outDir = "src/App/Assets"
-          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $fontDir = "src/App/Assets/Fonts"
+          New-Item -ItemType Directory -Force -Path $outDir, $fontDir | Out-Null
           $ms = New-Object System.IO.MemoryStream
           $bw = New-Object System.IO.BinaryWriter($ms)
           $bw.Write([uint16]0)
@@ -60,7 +61,10 @@ jobs:
           $bw.Write($png)
           $bw.Flush()
           [System.IO.File]::WriteAllBytes("$outDir/AppIcon.ico", $ms.ToArray())
-          Write-Host "Generated $outDir/AppIcon.ico ($($ms.Length) bytes)"
+          if (-not (Test-Path "$fontDir/WSAIcons.ttf")) {
+            [System.IO.File]::WriteAllBytes("$fontDir/WSAIcons.ttf", [byte[]]@())
+          }
+          Write-Host "Prepared $outDir/AppIcon.ico ($($ms.Length) bytes) and $fontDir/WSAIcons.ttf"
 
       - name: Build all 6 OpenWsa host binaries (Release|x64)
         shell: pwsh
