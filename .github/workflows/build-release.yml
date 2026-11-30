@@ -41,27 +41,26 @@ jobs:
       - name: Generate missing AppIcon.ico from docs/assets/openwsa-logo.png
         shell: pwsh
         run: |
-          python -c "
-          import pathlib, struct
-          from PIL import Image
-          img = Image.open('docs/assets/openwsa-logo.png').convert('RGBA')
-          out = pathlib.Path('src/App/Assets/AppIcon.ico')
-          out.parent.mkdir(parents=True, exist_ok=True)
-          img.save(out, format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])
-          print('Generated', out, out.stat().st_size, 'bytes')
-          " 2>$null
-          if (-not (Test-Path 'src/App/Assets/AppIcon.ico')) {
-            python -c "
-            import pathlib, struct
-            png = pathlib.Path('docs/assets/openwsa-logo.png').read_bytes()
-            out = pathlib.Path('src/App/Assets/AppIcon.ico')
-            out.parent.mkdir(parents=True, exist_ok=True)
-            hdr = struct.pack('<HHH', 0, 1, 1)
-            entry = struct.pack('<BBBBHHII', 0, 0, 0, 0, 1, 32, len(png), 22)
-            out.write_bytes(hdr + entry + png)
-            print('Generated PNG-ICO', out, out.stat().st_size, 'bytes')
-            "
-          }
+          $png = [System.IO.File]::ReadAllBytes("docs/assets/openwsa-logo.png")
+          $outDir = "src/App/Assets"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $ms = New-Object System.IO.MemoryStream
+          $bw = New-Object System.IO.BinaryWriter($ms)
+          $bw.Write([uint16]0)
+          $bw.Write([uint16]1)
+          $bw.Write([uint16]1)
+          $bw.Write([byte]0)
+          $bw.Write([byte]0)
+          $bw.Write([byte]0)
+          $bw.Write([byte]0)
+          $bw.Write([uint16]1)
+          $bw.Write([uint16]32)
+          $bw.Write([uint32]$png.Length)
+          $bw.Write([uint32]22)
+          $bw.Write($png)
+          $bw.Flush()
+          [System.IO.File]::WriteAllBytes("$outDir/AppIcon.ico", $ms.ToArray())
+          Write-Host "Generated $outDir/AppIcon.ico ($($ms.Length) bytes)"
 
       - name: Build all 6 OpenWsa host binaries (Release|x64)
         shell: pwsh
