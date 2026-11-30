@@ -38,6 +38,31 @@ jobs:
             throw "Windows SDK 10.0.26100.0 is missing on runner."
           }
 
+      - name: Generate missing AppIcon.ico from docs/assets/openwsa-logo.png
+        shell: pwsh
+        run: |
+          python -c "
+          import pathlib, struct
+          from PIL import Image
+          img = Image.open('docs/assets/openwsa-logo.png').convert('RGBA')
+          out = pathlib.Path('src/App/Assets/AppIcon.ico')
+          out.parent.mkdir(parents=True, exist_ok=True)
+          img.save(out, format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])
+          print('Generated', out, out.stat().st_size, 'bytes')
+          " 2>$null
+          if (-not (Test-Path 'src/App/Assets/AppIcon.ico')) {
+            python -c "
+            import pathlib, struct
+            png = pathlib.Path('docs/assets/openwsa-logo.png').read_bytes()
+            out = pathlib.Path('src/App/Assets/AppIcon.ico')
+            out.parent.mkdir(parents=True, exist_ok=True)
+            hdr = struct.pack('<HHH', 0, 1, 1)
+            entry = struct.pack('<BBBBHHII', 0, 0, 0, 0, 1, 32, len(png), 22)
+            out.write_bytes(hdr + entry + png)
+            print('Generated PNG-ICO', out, out.stat().st_size, 'bytes')
+            "
+          }
+
       - name: Build all 6 OpenWsa host binaries (Release|x64)
         shell: pwsh
         run: |
