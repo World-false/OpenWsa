@@ -1,0 +1,164 @@
+name: Build & Package OpenWsa
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Base upstream v2.3.0 package variant'
+        required: true
+        default: 'GMS-Magisk'
+        type: choice
+        options:
+          - GMS-Magisk
+          - GMS
+          - Stock
+          - Magisk
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check Windows SDK 10.0.26100.0
+        shell: pwsh
+        run: |
+          $sdkDir = "C:\Program Files (x86)\Windows Kits\10\Include\10.0.26100.0"
+          if (Test-Path $sdkDir) {
+            Write-Host "Windows SDK 10.0.26100.0 found."
+          } else {
+            Write-Host "Installed SDKs:"
+            Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Select-Object Name
+            throw "Windows SDK 10.0.26100.0 is missing on runner."
+          }
+
+      - name: Build all 6 OpenWsa host binaries (Release|x64)
+        shell: pwsh
+        run: |
+          .\build.ps1
+
+      - name: Download upstream v2.3.0 base package, inject new binaries, and sign
+        shell: pwsh
+        env:
+          VARIANT: ${{ github.event.inputs.variant || 'GMS-Magisk' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $variant = $env:VARIANT
+          $baseZipName = "OpenWSA-v2.3.0-$variant-x64.zip"
+          $baseUrl = "https://github.com/Chanyouhi/OpenWsa/releases/download/v2.3.0/$baseZipName"
+          $workDir = Join-Path $env:RUNNER_TEMP "openwsa_pkg"
+          $extractDir = Join-Path $workDir "extracted"
+          $outDir = Join-Path $workDir "out"
+          New-Item -ItemType Directory -Force -Path $extractDir, $outDir | Out-Null
+
+          $baseZipPath = Join-Path $workDir $baseZipName
+          Write-Host "Downloading $baseUrl ..."
+          curl.exe -fL --retry 3 -o $baseZipPath $baseUrl
+
+          Write-Host "Extracting base package..."
+          tar.exe -xf $baseZipPath -C $extractDir
+
+          $pkgRoot = Join-Path $extractDir "OpenWSA"
+          if (-not (Test-Path $pkgRoot)) {
+            $pkgRoot = (Get-ChildItem -Directory $extractDir | Select-Object -First 1).FullName
+          }
+          Write-Host "Package root: $pkgRoot"
+
+          # Map newly built executables to their target filenames inside the release bundle
+          $binaryMap = @(
+            @{ Src = 'src\App\bin\x64\Release\OpenWsaSettings.exe';           TargetName = 'OpenWsaSettings.exe' },
+            @{ Src = 'src\Client\bin\x64\Release\OpenWsaClient.exe';          TargetName = 'WsaClient.exe' },
+            @{ Src = 'src\DeviceHost\bin\x64\Release\OpenWsaDeviceHost.exe';  TargetName = 'OpenWsaDeviceHost.exe' },
+            @{ Src = 'src\Service\bin\x64\Release\OpenWsaService.exe';        TargetName = 'WsaService.exe' },
+            @{ Src = 'src\Recovery\bin\x64\Release\OpenWsaRecovery.exe';      TargetName = 'OpenWsaRecovery.exe' },
+            @{ Src = 'src\MediaProxy\bin\x64\Release\OpenWsaMediaProxy.exe';  TargetName = 'OpenWsaMediaProxy.exe' }
+          )
+
+          $replacedPaths = @()
+          foreach ($item in $binaryMap) {
+            if (-not (Test-Path $item.Src)) {
+              throw "Built binary not found: $($item.Src)"
+            }
+            $matches = Get-ChildItem -Path $pkgRoot -Recurse -File -Filter $item.TargetName
+            if (-not $matches -or $matches.Count -eq 0) {
+              Write-Warning "Target $($item.TargetName) not found in base package, skipping."
+              continue
+            }
+            foreach ($m in $matches) {
+              Write-Host "Replacing $($m.FullName) <- $($item.Src)"
+              Copy-Item -Force -Path $item.Src -Destination $m.FullName
+              $replacedPaths += $m.FullName
+            }
+          }
+
+          # Generate a fresh self-signed code-signing cert and export OpenWsa.cer so Run-Install.cmd trusts it
+          $cert = New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject "CN=OpenWsa" `
+            -KeyAlgorithm RSA `
+            -KeyLength 4096 `
+            -HashAlgorithm SHA256 `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -NotAfter (Get-Date).AddYears(5)
+
+          $cerPath = Join-Path $pkgRoot "OpenWsa.cer"
+          Export-Certificate -Cert $cert -FilePath $cerPath -Type CERT | Out-Null
+          Write-Host "Exported new OpenWsa.cer (Thumbprint: $($cert.Thumbprint))"
+
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if ($signtool) {
+            foreach ($exe in $replacedPaths) {
+              Write-Host "Signing $exe ..."
+              & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /tr http://timestamp.digicert.com /td SHA256 $exe
+              if ($LASTEXITCODE -ne 0) {
+                Write-Warning "Timestamp signing failed, retrying without timestamp..."
+                & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $exe
+                if ($LASTEXITCODE -ne 0) { throw "signtool failed for $exe" }
+              }
+            }
+          }
+
+          $outZipName = "OpenWSA-v2.3.0-CustomData-$variant-x64.zip"
+          $outZipPath = Join-Path $outDir $outZipName
+          Write-Host "Packing $outZipPath ..."
+          Push-Location $extractDir
+          tar.exe -a -c -f $outZipPath "OpenWSA"
+          Pop-Location
+
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $outZipPath).Hash.ToLower()
+          "$hash  $outZipName" | Out-File -Encoding ascii (Join-Path $outDir "SHA256SUMS.txt")
+          Write-Host "SHA256: $hash  $outZipName"
+
+          "OUT_ZIP=$outZipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "OUT_SUMS=$(Join-Path $outDir 'SHA256SUMS.txt')" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "OUT_NAME=$outZipName" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Publish Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VARIANT: ${{ github.event.inputs.variant || 'GMS-Magisk' }}
+        run: |
+          $tag = "v2.3.0-custom-data"
+          $title = "OpenWsa v2.3.0 (支持自定义数据存储盘)"
+          $notes = @"
+          基于 OpenWsa v2.3.0 构建，新增「高级设置 → 桥接与共享 → 数据存储位置」功能：
+          - 支持将 Android 用户数据磁盘（userdata.vhdx / metadata.vhdx）自定义存放到任意非 C 盘目录；
+          - 切换目录时自动关闭子系统并安全迁移旧虚拟磁盘（先校验大小再删除原盘）；
+          - 恢复模式（OpenWsaRecovery）同步识别自定义数据目录。
+
+          当前构建底包：**$($env:VARIANT)**，解压后双击 ``Run-Install.cmd`` 即可一键安装。
+          "@
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $env:OUT_ZIP $env:OUT_SUMS --clobber
+          } else {
+            gh release create $tag $env:OUT_ZIP $env:OUT_SUMS --title $title --notes $notes
+          }

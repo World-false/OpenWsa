@@ -241,7 +241,7 @@ VmHostSession::~VmHostSession() {
 ClientVmConfig VmHostSession::LoadConfigFromEnvironment() {
     ClientVmConfig cfg;
     const std::filesystem::path pkgRoot(ResolvePackageDataRoot());
-    const std::filesystem::path localCache = pkgRoot / L"LocalCache";
+    const std::filesystem::path localCache = openwsa::common::ResolveActiveDataStorageDir();
     const std::filesystem::path localState = pkgRoot / L"LocalState";
     const std::filesystem::path sharedTemp = localCache / L"SharedTemp";
     const std::filesystem::path diagDir = localState / L"diagnostics";
@@ -249,6 +249,7 @@ ClientVmConfig VmHostSession::LoadConfigFromEnvironment() {
     const std::filesystem::path tombDir = diagDir / L"tombstones_staging";
 
     std::error_code ec;
+    std::filesystem::create_directories(localCache, ec);
     std::filesystem::create_directories(sharedTemp, ec);
     std::filesystem::create_directories(diagDir, ec);
     std::filesystem::create_directories(anrDir, ec);

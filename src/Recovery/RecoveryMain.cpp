@@ -4,6 +4,7 @@
 
 #include "../Common/BootloaderState.h"
 #include "../Common/OpenWsaBrandIcon.h"
+#include "../Common/OpenWsaPackagePaths.h"
 #include "../Common/RomFlasher.h"
 #include "RecoveryNetServer.h"
 
@@ -195,6 +196,13 @@ std::wstring ResolveWsaDir() {
 }
 
 std::wstring ResolveLocalCacheDir() {
+    const std::wstring customDir = openwsa::common::ReadCustomDataStorageDir();
+    if (!customDir.empty()) {
+        std::error_code customEc;
+        if (std::filesystem::exists(std::filesystem::path(customDir), customEc) && !customEc) {
+            return customDir;
+        }
+    }
     wchar_t localAppData[MAX_PATH]{};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0) {
         const std::filesystem::path pkgRoot = std::filesystem::path(localAppData) / L"Packages";

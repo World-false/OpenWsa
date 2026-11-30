@@ -118,6 +118,11 @@ namespace OpenWsaSettings::UI
         winrt::Microsoft::UI::Xaml::Controls::TextBlock SharedFolderPathText{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::Button ChangeFolderButton{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::Button ResetFolderButton{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::HyperlinkButton DataStorageLink{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock DataStoragePathText{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::Button ChangeDataDirButton{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::Button ResetDataDirButton{ nullptr };
+        winrt::Microsoft::UI::Xaml::Controls::TextBlock DataStorageStatusText{ nullptr };
     };
 
     winrt::Microsoft::UI::Xaml::UIElement BuildSystemPage(

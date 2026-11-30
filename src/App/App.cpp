@@ -1349,6 +1349,10 @@ namespace
                 const std::wstring path = backend ? backend->GetOptions().sharedUserFolder : UserProfilePathForUi();
                 advCtrls.SharedFolderPathText.Text(hstring{ path });
             }
+            if (advCtrls.DataStoragePathText)
+            {
+                advCtrls.DataStoragePathText.Text(hstring{ openwsa::common::ResolveActiveDataStorageDir().wstring() });
+            }
 
             auto syncVmNotice = [sysCtrls](VmState state)
             {
@@ -1684,6 +1688,96 @@ namespace
                     }
                     backend->SetSharedUserFolder(advCtrls.UserFolderSharingToggle.IsOn(), L"");
                     advCtrls.SharedFolderPathText.Text(hstring{ backend->GetOptions().sharedUserFolder });
+                });
+            }
+            if (advCtrls.DataStorageLink)
+            {
+                advCtrls.DataStorageLink.Click([advCtrls](auto const&, auto const&)
+                {
+                    std::wstring dir = advCtrls.DataStoragePathText
+                        ? std::wstring{ advCtrls.DataStoragePathText.Text().c_str() }
+                        : openwsa::common::ResolveActiveDataStorageDir().wstring();
+                    if (!dir.empty())
+                    {
+                        std::error_code ec;
+                        std::filesystem::create_directories(std::filesystem::path(dir), ec);
+                        ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    }
+                });
+            }
+            auto runDataDirSwitch = [backend, advCtrls](std::wstring targetDir)
+            {
+                const std::filesystem::path curDir = openwsa::common::ResolveActiveDataStorageDir();
+                const std::filesystem::path dstDir = targetDir.empty()
+                    ? openwsa::common::ResolveDefaultLocalCacheDir()
+                    : std::filesystem::path(openwsa::common::NormalizeStorageDirPath(targetDir));
+                if (openwsa::common::SameStorageDirPath(curDir.wstring(), dstDir.wstring()))
+                {
+                    return;
+                }
+                if (advCtrls.ChangeDataDirButton) advCtrls.ChangeDataDirButton.IsEnabled(false);
+                if (advCtrls.ResetDataDirButton) advCtrls.ResetDataDirButton.IsEnabled(false);
+                if (advCtrls.DataStorageStatusText)
+                {
+                    advCtrls.DataStorageStatusText.Text(hstring{ openwsa::i18n::Tr(L"正在关闭子系统并迁移虚拟磁盘，请稍候...") });
+                    advCtrls.DataStorageStatusText.Visibility(Visibility::Visible);
+                }
+                auto uiDq = Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
+                std::thread([backend, advCtrls, curDir, dstDir, targetDir, uiDq]()
+                {
+                    if (backend && backend->GetVmState() != VmState::Stopped)
+                    {
+                        try { backend->ShutdownVm().get(); } catch (...) {}
+                        for (int i = 0; i < 40; ++i)
+                        {
+                            if (backend->GetVmState() == VmState::Stopped) break;
+                            Sleep(250);
+                        }
+                        Sleep(500);
+                    }
+                    std::wstring err;
+                    bool ok = openwsa::common::MigrateDataDisksToDir(curDir, dstDir, err);
+                    if (ok)
+                    {
+                        if (!openwsa::common::WriteCustomDataStorageDir(targetDir))
+                        {
+                            ok = false;
+                            err = L"数据已迁移，但写入注册表配置失败。";
+                        }
+                    }
+                    uiDq.TryEnqueue([advCtrls, ok, err]()
+                    {
+                        if (advCtrls.ChangeDataDirButton) advCtrls.ChangeDataDirButton.IsEnabled(true);
+                        if (advCtrls.ResetDataDirButton) advCtrls.ResetDataDirButton.IsEnabled(true);
+                        if (advCtrls.DataStoragePathText)
+                        {
+                            advCtrls.DataStoragePathText.Text(hstring{ openwsa::common::ResolveActiveDataStorageDir().wstring() });
+                        }
+                        if (advCtrls.DataStorageStatusText)
+                        {
+                            advCtrls.DataStorageStatusText.Text(hstring{
+                                ok ? openwsa::i18n::Tr(L"迁移完成，已切换至新存储位置，下次启动生效。") : err });
+                            advCtrls.DataStorageStatusText.Visibility(Visibility::Visible);
+                        }
+                    });
+                }).detach();
+            };
+            if (advCtrls.ChangeDataDirButton)
+            {
+                advCtrls.ChangeDataDirButton.Click([window, runDataDirSwitch](auto const&, auto const&)
+                {
+                    std::wstring picked;
+                    if (PickFolderForWindow(window, picked) && !picked.empty())
+                    {
+                        runDataDirSwitch(picked);
+                    }
+                });
+            }
+            if (advCtrls.ResetDataDirButton)
+            {
+                advCtrls.ResetDataDirButton.Click([runDataDirSwitch](auto const&, auto const&)
+                {
+                    runDataDirSwitch(L"");
                 });
             }
 

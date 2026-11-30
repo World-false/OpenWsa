@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "../Common/OpenWsaI18n.h"
+#include "../Common/OpenWsaPackagePaths.h"
 #include "Pages.h"
 #include "UiTheme.h"
 
@@ -607,6 +608,52 @@ namespace OpenWsaSettings::UI
                 }
             }
 
+            expBody.Children().Append(MakeDivider(-70.0));
+
+            // 数据存储位置（自定义 userdata.vhdx / metadata.vhdx 存放目录）
+            Controls::Grid dataStorageRow{ nullptr };
+            {
+                Controls::StackPanel mid;
+                mid.Children().Append(MakeTitleText(openwsa::i18n::Tr(L"数据存储位置")));
+                mid.Children().Append(MakeSubtitleText(
+                    openwsa::i18n::Tr(L"自定义 Android 用户数据磁盘（userdata.vhdx）的存放目录，避免占用 C 盘空间。切换时会自动关闭子系统并迁移现有数据。")));
+                dataStorageRow = MakeSettingRow(nullptr, mid, nullptr, false,
+                                                Xaml::Thickness{ 0, kSmallMargin, 0, kSmallMargin });
+                expBody.Children().Append(dataStorageRow);
+
+                Controls::HyperlinkButton dataPathLink;
+                Controls::TextBlock dataPathTb = MakeTitleText(
+                    winrt::hstring{ openwsa::common::ResolveActiveDataStorageDir().wstring() });
+                dataPathLink.Content(dataPathTb);
+                dataPathLink.Padding(Xaml::Thickness{ 0, 0, 0, 0 });
+                expBody.Children().Append(dataPathLink);
+
+                Controls::StackPanel dataBtnRow;
+                dataBtnRow.Orientation(Controls::Orientation::Horizontal);
+                dataBtnRow.Margin(Xaml::Thickness{ 0, kSmallMargin, 0, kSmallMargin });
+                auto changeDataBtn = MakeWsaButton(openwsa::i18n::Tr(L"更改存储位置"), 0.0, 0.0);
+                auto resetDataBtn = MakeWsaButton(openwsa::i18n::Tr(L"还原默认位置"), kSmallMargin, 0.0);
+                dataBtnRow.Children().Append(changeDataBtn);
+                dataBtnRow.Children().Append(resetDataBtn);
+                expBody.Children().Append(dataBtnRow);
+
+                auto dataStatusTb = MakeSubtitleText(L"");
+                dataStatusTb.Margin(Xaml::Thickness{ 0, 0, 0, kSmallMargin });
+                dataStatusTb.Visibility(Xaml::Visibility::Collapsed);
+                expBody.Children().Append(dataStatusTb);
+
+                if (outControls)
+                {
+                    SetAutomation(changeDataBtn, openwsa::i18n::Tr(L"更改存储位置"), L"ChangeDataStorageDirButton");
+                    SetAutomation(resetDataBtn, openwsa::i18n::Tr(L"还原默认位置"), L"ResetDataStorageDirButton");
+                    outControls->DataStorageLink = dataPathLink;
+                    outControls->DataStoragePathText = dataPathTb;
+                    outControls->ChangeDataDirButton = changeDataBtn;
+                    outControls->ResetDataDirButton = resetDataBtn;
+                    outControls->DataStorageStatusText = dataStatusTb;
+                }
+            }
+
             auto expExp = MakeWsaExpander(L"\uF196", openwsa::i18n::Tr(L"桥接与共享"), expBody, false);
             if (outControls) outControls->ExperimentalExpander = expExp;
             root.Children().Append(expExp);
@@ -615,6 +662,7 @@ namespace OpenWsaSettings::UI
             AddAdvSearch(outSearch, openwsa::i18n::Tr(L"本地网络访问"), openwsa::i18n::Tr(L"桥接与共享 > 开启局域网互通，或关闭进入防火墙隔离模式"), L"lan network local firewall isolation 网络 局域网 防火墙 隔离", L"\uF196", expExp, localNetRow);
             AddAdvSearch(outSearch, openwsa::i18n::Tr(L"Vulkan 驱动程序"), openwsa::i18n::Tr(L"桥接与共享 > 选择 Android 应用的 Vulkan 驱动（系统默认 / 无）"), L"vulkan opengl gles gpu 驱动 图形", L"\uF196", expExp, vkRow);
             AddAdvSearch(outSearch, openwsa::i18n::Tr(L"共享用户文件夹"), openwsa::i18n::Tr(L"桥接与共享 > 共享 Windows 用户文件夹并更改共享目录"), L"shared folder documents pictures 共享 文件夹 目录", L"\uF196", expExp, sharedFolderRow);
+            AddAdvSearch(outSearch, openwsa::i18n::Tr(L"数据存储位置"), openwsa::i18n::Tr(L"桥接与共享 > 更改 Android 用户数据磁盘存放目录并迁移数据"), L"storage disk vhdx userdata path 数据 存储 磁盘 路径 C盘 D盘 迁移", L"\uF196", expExp, dataStorageRow);
         }
 
         return WrapScrollPage(root);
