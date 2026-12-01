@@ -99,7 +99,42 @@ inline bool SameStorageDirPath(const std::wstring& a, const std::wstring& b) {
     return true;
 }
 
+inline std::filesystem::path ResolveInstallRootFromModule() {
+    wchar_t exeBuf[MAX_PATH]{};
+    const DWORD n = GetModuleFileNameW(nullptr, exeBuf, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) {
+        return {};
+    }
+    auto isInstallRoot = [](const std::filesystem::path& p) -> bool {
+        std::error_code ec;
+        return std::filesystem::exists(p / L"boot.vhdx", ec) ||
+               std::filesystem::exists(p / L"AppxManifest.xml", ec) ||
+               std::filesystem::exists(p / L"Images", ec) ||
+               std::filesystem::exists(p / L"WsaClient", ec);
+    };
+    const std::filesystem::path dir = std::filesystem::path(exeBuf).parent_path();
+    if (isInstallRoot(dir)) {
+        return dir;
+    }
+    if (dir.has_parent_path() && isInstallRoot(dir.parent_path())) {
+        return dir.parent_path();
+    }
+    return {};
+}
+
 inline std::filesystem::path ResolveDefaultLocalCacheDir() {
+    const std::filesystem::path installRoot = ResolveInstallRootFromModule();
+    if (!installRoot.empty()) {
+        const std::filesystem::path portableDir = installRoot / L"UserData";
+        std::error_code ec;
+        if (std::filesystem::exists(portableDir, ec) && !ec) {
+            return portableDir;
+        }
+        std::filesystem::create_directories(portableDir, ec);
+        if (!ec) {
+            return portableDir;
+        }
+    }
     return ResolvePackageRootDataDir() / L"LocalCache";
 }
 

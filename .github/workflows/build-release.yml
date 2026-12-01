@@ -178,7 +178,8 @@ jobs:
           $title = "OpenWsa v2.3.0 (支持自定义数据存储盘)"
           $notes = @"
           基于 OpenWsa v2.3.0 构建，新增「高级设置 → 桥接与共享 → 数据存储位置」功能：
-          - 支持将 Android 用户数据磁盘（userdata.vhdx / metadata.vhdx）自定义存放到任意非 C 盘目录；
+          - 默认将 Android 用户数据磁盘（userdata.vhdx / metadata.vhdx）直接存放在本体安装目录的 UserData 子文件夹中（不占 C 盘）；
+          - 也支持在设置中自定义存放到任意其他目录；
           - 切换目录时自动关闭子系统并安全迁移旧虚拟磁盘（先校验大小再删除原盘）；
           - 恢复模式（OpenWsaRecovery）同步识别自定义数据目录。
 

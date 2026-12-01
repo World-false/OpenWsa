@@ -203,6 +203,15 @@ std::wstring ResolveLocalCacheDir() {
             return customDir;
         }
     }
+    const std::filesystem::path defaultDir = openwsa::common::ResolveDefaultLocalCacheDir();
+    if (!defaultDir.empty()) {
+        std::error_code defEc;
+        if (std::filesystem::exists(defaultDir / L"userdata.vhdx", defEc) ||
+            std::filesystem::exists(defaultDir / L"userdata.2.vhdx", defEc) ||
+            std::filesystem::exists(defaultDir, defEc)) {
+            return defaultDir.wstring();
+        }
+    }
     wchar_t localAppData[MAX_PATH]{};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0) {
         const std::filesystem::path pkgRoot = std::filesystem::path(localAppData) / L"Packages";
