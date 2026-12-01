@@ -153,6 +153,18 @@ jobs:
             }
           }
 
+          # Pre-seed UserData\userdata.vhdx & metadata.vhdx so first launch works out-of-the-box
+          $userDataDir = Join-Path $pkgRoot "UserData"
+          New-Item -ItemType Directory -Force -Path $userDataDir | Out-Null
+          foreach ($diskName in @('userdata.vhdx', 'metadata.vhdx')) {
+            $srcDisk = Join-Path $pkgRoot $diskName
+            $dstDisk = Join-Path $userDataDir $diskName
+            if ((Test-Path $srcDisk) -and -not (Test-Path $dstDisk)) {
+              Copy-Item -Force -Path $srcDisk -Destination $dstDisk
+              Write-Host "Pre-seeded $dstDisk"
+            }
+          }
+
           $outZipName = "OpenWSA-v2.3.0-CustomData-$variant-x64.zip"
           $outZipPath = Join-Path $outDir $outZipName
           Write-Host "Packing $outZipPath ..."

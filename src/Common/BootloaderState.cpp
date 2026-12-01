@@ -1,4 +1,5 @@
 #include "BootloaderState.h"
+#include "OpenWsaPackagePaths.h"
 
 #include <bcrypt.h>
 #include <comdef.h>
@@ -993,6 +994,13 @@ bool PerformFactoryReset(const std::wstring& userdataVhdxPath, const std::wstrin
         const std::filesystem::path primary = std::filesystem::path(kTemplatesDir) / primaryName;
         if (std::filesystem::exists(primary, ec)) {
             return primary;
+        }
+        const std::filesystem::path installRoot = openwsa::common::ResolveInstallRootFromModule();
+        if (!installRoot.empty()) {
+            const std::filesystem::path rootTpl = installRoot / fallbackName;
+            if (std::filesystem::exists(rootTpl, ec)) {
+                return rootTpl;
+            }
         }
         const std::filesystem::path fallback = std::filesystem::path(L"D:\\WSABuilds\\WSA") / fallbackName;
         if (std::filesystem::exists(fallback, ec)) {

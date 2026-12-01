@@ -284,23 +284,30 @@ ClientVmConfig VmHostSession::LoadConfigFromEnvironment() {
     cfg.userdataVhdxPath = migrateLegacyDisk(userLegacyV2, userCanonical, L"userdata.2.vhdx");
     cfg.metadataVhdxPath = migrateLegacyDisk(metaLegacyV2, metaCanonical, L"metadata.2.vhdx");
 
-    // Seed clean disks from templates if LocalCache is brand new / empty.
-    auto seedDiskIfMissing = [&](const std::wstring& targetPath, const wchar_t* tplName) {
+    // Seed clean disks from templates (or install root fallback) if UserData/LocalCache is brand new / empty.
+    const std::filesystem::path installRoot = openwsa::common::ResolveInstallRootFromModule();
+    auto seedDiskIfMissing = [&](const std::wstring& targetPath, const wchar_t* tplName, const wchar_t* rootName) {
         std::error_code localEc;
         if (std::filesystem::exists(targetPath, localEc)) {
             return;
         }
-        const std::filesystem::path tplPath =
-            std::filesystem::path(L"C:\\ProgramData\\OpenWsaService\\templates") / tplName;
-        if (std::filesystem::exists(tplPath, localEc)) {
-            if (CopyFileW(tplPath.c_str(), targetPath.c_str(), TRUE) != FALSE) {
+        const std::filesystem::path candidates[] = {
+            std::filesystem::path(L"C:\\ProgramData\\OpenWsaService\\templates") / tplName,
+            installRoot.empty() ? std::filesystem::path{} : (installRoot / rootName),
+        };
+        for (const auto& srcPath : candidates) {
+            if (srcPath.empty() || !std::filesystem::exists(srcPath, localEc)) {
+                continue;
+            }
+            if (CopyFileW(srcPath.c_str(), targetPath.c_str(), TRUE) != FALSE) {
                 LogClientMessage(L"Storage seed: initialized missing %ls from %ls",
-                    std::filesystem::path(targetPath).filename().c_str(), tplPath.c_str());
+                    std::filesystem::path(targetPath).filename().c_str(), srcPath.c_str());
+                return;
             }
         }
     };
-    seedDiskIfMissing(cfg.userdataVhdxPath, L"userdata.empty.vhdx");
-    seedDiskIfMissing(cfg.metadataVhdxPath, L"metadata.empty.vhdx");
+    seedDiskIfMissing(cfg.userdataVhdxPath, L"userdata.empty.vhdx", L"userdata.vhdx");
+    seedDiskIfMissing(cfg.metadataVhdxPath, L"metadata.empty.vhdx", L"metadata.vhdx");
 
     cfg.diagnosticsPath = diagDir.wstring();
     cfg.sharedAnrPath = anrDir.wstring();
@@ -537,6 +544,7 @@ HRESULT VmHostSession::Start(const ClientVmConfig& cfg, ExitCallback onExited) n
         cb,
         &vm);
     if (FAILED(hr) || !vm) {
+        launchGeneration_.fetch_add(1, std::memory_order_acq_rel);
         LogClientMessage(L"StartVirtualMachine failed hr=0x%08lX", static_cast<unsigned long>(hr));
         if (splashActive && displaySink_) {
             displaySink_->StopColdBootSplash();
@@ -898,8 +906,9 @@ void VmHostSession::LaunchUri(const std::wstring& uriOrPkg) noexcept {
         // Retry up to 45s while Android 15 cold-boots & unlocks User 0; abort early if cancelled or Intents connects.
         bool loggedErr = false;
         for (int attempt = 0; attempt < 90; ++attempt) {
-            if (launchGeneration_.load(std::memory_order_acquire) != myLaunchGen) {
-                LogClientMessage(L"BridgeLaunch: cancelled pkg='%hs' (attempt=%d)", pkgUtf8.c_str(), attempt + 1);
+            if (launchGeneration_.load(std::memory_order_acquire) != myLaunchGen ||
+                (!running_.load(std::memory_order_acquire) && !starting_.load(std::memory_order_acquire))) {
+                LogClientMessage(L"BridgeLaunch: aborted pkg='%hs' (attempt=%d, vm stopped)", pkgUtf8.c_str(), attempt + 1);
                 return;
             }
             if (rcmServer_.IsIntentsConnected()) {
